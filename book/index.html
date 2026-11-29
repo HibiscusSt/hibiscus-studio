@@ -2421,11 +2421,14 @@
                     <span class="summary-value" id="receiptDeposit">£150</span>
                 </div>
                 <div class="summary-row">
-                    <span class="summary-label" id="receiptBalanceLabel">Remaining hire balance</span>
+                    <span class="summary-label" id="receiptBalanceLabel">50% balance — due before your event</span>
                     <span class="summary-value" id="receiptRemainingBalance">£0</span>
                 </div>
             </div>
         </div>
+        <a id="receiptPortalLink" href="#" target="_blank" class="btn btn-primary" style="position:static; display:none; align-items:center; justify-content:center; gap:8px; text-decoration:none; margin:16px auto 0; max-width:340px;">
+            Go to your booking portal
+        </a>
         <a href="https://www.instagram.com/hibiscusstudiosuk/" target="_blank" class="btn btn-secondary" style="position:static; display:flex; align-items:center; justify-content:center; gap:8px; text-decoration:none; margin:12px auto 0;">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="5"/><circle cx="17.5" cy="6.5" r="1.5" fill="currentColor" stroke="none"/></svg>
             Follow us on Instagram
@@ -4261,7 +4264,27 @@
                 if (dueNowLabel) {
                     dueNowLabel.textContent = data && (data.paymentLinkUnavailable || data.testMode)
                         ? 'Amount due now (not paid)'
-                        : (data && data.within14Days ? 'Full hire payment due now' : 'Reservation fee due now');
+                        : (data && data.within14Days ? 'Full studio hire — due now' : '50% reservation fee — due now');
+                }
+
+                // Make the balance row reflect the 50/50 split (hidden when the
+                // full amount is already due now, i.e. booked within 14 days).
+                const balanceLabel = document.getElementById('receiptBalanceLabel');
+                const balanceRow = balanceLabel ? balanceLabel.closest('.summary-row') : null;
+                if (balanceLabel && balanceRow) {
+                    if (data && data.within14Days) {
+                        balanceRow.style.display = 'none';
+                    } else {
+                        balanceRow.style.display = '';
+                        balanceLabel.textContent = '50% balance — due 14 days before your event';
+                    }
+                }
+
+                // Link the client straight to their portal from the receipt.
+                const portalLink = document.getElementById('receiptPortalLink');
+                if (portalLink && data && data.portalUrl) {
+                    portalLink.href = data.portalUrl;
+                    portalLink.style.display = 'flex';
                 }
 
                 // Show the discount line if the backend applied one.

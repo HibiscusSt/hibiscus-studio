@@ -120,20 +120,131 @@
       color: #fff;
       border-color: var(--accent);
     }
+
+    /* Booking details */
+    .details {
+      margin-top: 26px;
+      text-align: left;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 20px;
+    }
+    .details h2 {
+      margin: 0 0 12px;
+      font-size: 0.8rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .detail-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.98rem;
+    }
+    .detail-row:last-child { border-bottom: none; }
+    .detail-row .k { color: var(--muted); }
+    .detail-row .v { color: var(--text); font-weight: 600; text-align: right; }
+
+    /* Payment split */
+    .split {
+      margin-top: 22px;
+      text-align: left;
+    }
+    .split h2 {
+      margin: 0 0 4px;
+      font-size: 0.8rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .split .split-intro {
+      margin: 0 0 14px;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+    .stage {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin-bottom: 12px;
+    }
+    .stage.is-paid { border-color: rgba(122, 168, 122, 0.5); }
+    .stage-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+    }
+    .stage-name { font-weight: 600; font-size: 1rem; }
+    .stage-amount { font-size: 1.25rem; font-weight: 700; white-space: nowrap; }
+    .stage-meta {
+      margin-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .pill {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .pill.success { color: var(--success); border-color: rgba(122,168,122,0.5); background: rgba(122,168,122,0.1); }
+    .stage-note { margin: 10px 0 0; font-size: 0.85rem; color: var(--muted); }
+    .stage a.pay {
+      display: inline-block;
+      margin-top: 12px;
+      background: var(--accent);
+      color: #fff;
+      border: 1px solid var(--accent);
+      padding: 10px 18px;
+      border-radius: 999px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
   </style>
 </head>
 <body>
   <div class="card">
     <div class="badge">✓</div>
     <h1>Payment received</h1>
-    <p>Thank you — your reservation fee has been received successfully.</p>
-    <p>We’ll be in touch soon to confirm your event details and send the remaining balance instructions.</p>
+    <p id="leadCopy">Thank you — your payment has been received successfully.</p>
     <div id="bookingRef" class="ref">Booking reference: loading...</div>
+
+    <!-- Booking details (filled in from the booking status API) -->
+    <div id="detailsBox" class="details" style="display:none;">
+      <h2>Your booking</h2>
+      <div class="detail-row"><span class="k">Event</span><span class="v" id="dEvent">—</span></div>
+      <div class="detail-row"><span class="k">Date</span><span class="v" id="dDate">—</span></div>
+      <div class="detail-row"><span class="k">Time</span><span class="v" id="dTime">—</span></div>
+      <div class="detail-row"><span class="k">Reference</span><span class="v" id="dRef">—</span></div>
+    </div>
+
+    <!-- 50 / 50 fee split -->
+    <div id="splitBox" class="split" style="display:none;">
+      <h2>How your payment is split</h2>
+      <p class="split-intro" id="splitIntro"></p>
+      <div id="stages"></div>
+    </div>
+
     <div id="portalBox" class="portal-box" style="display:none;">
       <div class="portal-title">Track and manage your booking</div>
       <p class="portal-copy">Check your status, pay what's due, or request a change any time from your customer portal.</p>
       <a id="portalLink" class="button portal-btn" href="#" target="_blank" rel="noopener">Go to your booking portal</a>
     </div>
+
     <div class="actions">
       <a class="button primary" href="/">Return to Hibiscus Studio</a>
       <a class="button secondary" href="/book/">Book another event</a>
@@ -142,6 +253,7 @@
 
   <script src="/welcome-guide.js"></script>
   <script>
+    const WORKER_URL = 'https://hb-booking.hibiscusstudiouk.workers.dev';
     const params = new URLSearchParams(window.location.search);
     const bookingId = params.get('booking_id');
     const email = params.get('email');
@@ -168,6 +280,69 @@
       portalLink.href = 'https://hibiscusstudio.co.uk/portal/?ref=' + encodeURIComponent(bookingId)
         + (email ? '&email=' + encodeURIComponent(email) : '');
       portalBox.style.display = 'block';
+    }
+
+    const money = (n) => '£' + Number(n || 0).toFixed(2);
+    const fmtDate = (iso) => {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    };
+
+    function renderStage(stage) {
+      if (stage.hidden) return '';
+      const dueText = stage.dueDate ? fmtDate(stage.dueDate) : 'Due now';
+      const detailLabel = stage.paid && stage.paidOn ? 'Paid on ' + stage.paidOn : dueText;
+      const buttonHtml = stage.payUrl && !stage.paid
+        ? `<a class="pay" href="${stage.payUrl}" target="_blank" rel="noopener noreferrer">${stage.payButton || 'Pay now'}</a>`
+        : '';
+      const noteHtml = stage.note ? `<p class="stage-note">${stage.note}</p>` : '';
+      return `
+        <div class="stage ${stage.paid ? 'is-paid' : ''}">
+          <div class="stage-top">
+            <span class="stage-name">${stage.name || 'Payment'}</span>
+            <span class="stage-amount">${money(stage.amount)}</span>
+          </div>
+          <div class="stage-meta">
+            <span class="pill ${stage.paid ? 'success' : ''}">${stage.paid ? 'Paid' : (stage.method || 'Payment')}</span>
+            <span class="pill ${stage.paid ? 'success' : ''}">${detailLabel}</span>
+          </div>
+          ${noteHtml}
+          ${buttonHtml}
+        </div>`;
+    }
+
+    function renderSuccess(data) {
+      // Booking details
+      const detailsBox = document.getElementById('detailsBox');
+      if (data.details) {
+        document.getElementById('dEvent').textContent = data.details.eventType || '—';
+        document.getElementById('dDate').textContent = data.details.date ? fmtDate(data.details.date + 'T00:00:00') : '—';
+        document.getElementById('dTime').textContent = data.details.time || '—';
+        document.getElementById('dRef').textContent = data.details.reference || bookingId || '—';
+        detailsBox.style.display = 'block';
+      }
+
+      // 50 / 50 split
+      const splitBox = document.getElementById('splitBox');
+      const stagesHost = document.getElementById('stages');
+      if (Array.isArray(data.stages) && data.stages.length) {
+        document.getElementById('splitIntro').textContent = data.within14Days
+          ? 'Because your event is within 14 days, the full studio hire was charged today — there is no later balance.'
+          : 'Your studio hire is split into two equal parts: 50% to secure your date, and 50% due 14 days before your event.';
+        stagesHost.innerHTML = data.stages.map(renderStage).join('');
+        splitBox.style.display = 'block';
+      }
+    }
+
+    // Pull the live booking (details + payment stages) so the split always
+    // matches what the client will see in their portal.
+    if (bookingId && email) {
+      fetch(`${WORKER_URL}/api/bookings/${encodeURIComponent(bookingId)}/status?email=${encodeURIComponent(email)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => { if (data && data.details) renderSuccess(data); })
+        .catch(() => { /* non-fatal — the reference + portal link are already shown */ });
     }
   </script>
 </body>
