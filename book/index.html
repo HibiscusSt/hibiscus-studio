@@ -2565,6 +2565,8 @@
         var discountValidation = null;   // { valid, discount, label, requiresProof, message, reason }
         var discountProofFile = null;    // { filename, contentType, data (base64) }
         var discountValidateTimer = null;
+        window.discountProofFile = null;
+        window.discountProofReadPromise = Promise.resolve();
 
         var eventTypeLabels = {
             'bridal': 'Bridal Party',
@@ -4075,26 +4077,42 @@
 
         function onProofFileChange(input) {
             const file = input.files && input.files[0];
-            if (!file) { discountProofFile = null; return; }
+            if (!file) {
+                discountProofFile = null;
+                window.discountProofFile = null;
+                window.discountProofReadPromise = Promise.resolve();
+                return;
+            }
             if (file.size > 5 * 1024 * 1024) {
                 alert('That file is too large. Please upload a file under 5MB.');
                 input.value = '';
                 discountProofFile = null;
+                window.discountProofFile = null;
+                window.discountProofReadPromise = Promise.resolve();
                 return;
             }
             const reader = new FileReader();
-            reader.onload = function () {
-                const dataUrl = reader.result;
-                const base64 = String(dataUrl).split(',')[1] || '';
-                discountProofFile = {
-                    filename: file.name,
-                    contentType: file.type || 'application/octet-stream',
-                    data: base64
+            window.discountProofReadPromise = new Promise(function (resolve, reject) {
+                reader.onload = function () {
+                    const dataUrl = reader.result;
+                    const base64 = String(dataUrl).split(',')[1] || '';
+                    discountProofFile = {
+                        filename: file.name,
+                        contentType: file.type || 'application/octet-stream',
+                        data: base64
+                    };
+                    window.discountProofFile = discountProofFile;
+                    const code = (document.getElementById('inputDiscountCode').value || '').trim();
+                    if (code) validateDiscount();
+                    resolve(discountProofFile);
                 };
-                const code = (document.getElementById('inputDiscountCode').value || '').trim();
-                if (code) validateDiscount();
-            };
-            reader.readAsDataURL(file);
+                reader.onerror = function () {
+                    discountProofFile = null;
+                    window.discountProofFile = null;
+                    reject(new Error('Could not read the proof document. Please choose it again.'));
+                };
+                reader.readAsDataURL(file);
+            });
         }
 
         function updateSummary() {
