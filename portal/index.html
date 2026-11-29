@@ -632,6 +632,29 @@
             <div id="stages" class="stage-stack"></div>
           </section>
 
+          <section class="summary hidden" id="extraHoursSection" aria-labelledby="extraHoursHeading">
+            <div class="summary-header">
+              <h2 id="extraHoursHeading">Extra hours</h2>
+            </div>
+            <p class="subtitle" id="extraHoursIntro">
+              Need more time? Add extra hours to your booking at £100 per hour.
+              The added time is checked against the calendar and added to your outstanding balance.
+            </p>
+            <div id="extraHoursCurrent" class="subtitle" style="margin-top:8px;"></div>
+            <div class="field-row" style="margin-top:12px;">
+              <label class="field">
+                <span>Hours to add</span>
+                <select id="extraHoursSelect" required>
+                  <option value="">Choose…</option>
+                </select>
+              </label>
+              <div class="form-actions">
+                <button id="addExtraHours" type="button" class="action primary">Add hours</button>
+              </div>
+            </div>
+            <p id="extraHoursStatus" class="request-status" role="status" aria-live="polite"></p>
+          </section>
+
           <section class="summary" aria-labelledby="requestHeading">
             <div class="summary-header">
               <h2 id="requestHeading">Submit a request</h2>
@@ -714,10 +737,21 @@
       const submitRequestButton = document.getElementById('submitRequest');
       const requestStatus = document.getElementById('requestStatus');
       const requestHistory = document.getElementById('requestHistory');
+      const extraHoursSection = document.getElementById('extraHoursSection');
+      const extraHoursCurrent = document.getElementById('extraHoursCurrent');
+      const extraHoursSelect = document.getElementById('extraHoursSelect');
+      const addExtraHoursButton = document.getElementById('addExtraHours');
+      const extraHoursStatus = document.getElementById('extraHoursStatus');
       let currentBookingDuration = 6;
       let currentBookingDate = '';
       let currentClientRequests = [];
       let welcomeGuideShown = false;
+      let currentBookingRef = '';
+      let currentBookingEmail = '';
+      let currentExtraHours = 0;
+      let currentMaxExtraHours = 0;
+      let currentExtraHourRate = 100;
+      let currentMaxEndTime = null;
 
       const money = (value) =>
         new Intl.NumberFormat('en-GB', {
@@ -865,6 +899,14 @@
           stagesHost.innerHTML = '<p class="subtitle">No payment stages are available for this booking yet.</p>';
         }
 
+        currentBookingRef = data.details.reference || bookingRefInput.value.trim() || '';
+        currentBookingEmail = (emailInput.value || '').trim().toLowerCase();
+        currentExtraHours = Number(data.extraHours) || 0;
+        currentMaxExtraHours = Number(data.maxExtraHours) || 0;
+        currentExtraHourRate = Number(data.extraHourRate) || 100;
+        currentMaxEndTime = data.maxEndTime || null;
+        renderExtraHours(data);
+
         renderClientRequests(data.clientRequests || []);
         requestStatus.textContent = '';
 
@@ -880,6 +922,75 @@
           });
         });
       }
+
+      // ── Extra hours ──
+      function formatEndTime(t) {
+        if (!t) return '';
+        if (t === '00:00' || t === '24:00') return 'Midnight';
+        const [h, m] = t.split(':').map(Number);
+        const period = h >= 12 ? 'pm' : 'am';
+        const h12 = h % 12 === 0 ? 12 : h % 12;
+        return m === 0 ? `${h12}:00${period}` : `${h12}:${String(m).padStart(2, '0')}${period}`;
+      }
+
+      function renderExtraHours(data) {
+        extraHoursStatus.textContent = '';
+        // Only offer extra hours when the booking has a set time and there is
+        // still room before the day's maximum end time.
+        const canAdd = currentMaxExtraHours > 0 && data.status !== 'cancelled';
+        if (!canAdd) {
+          extraHoursSection.classList.add('hidden');
+          return;
+        }
+        extraHoursSection.classList.remove('hidden');
+
+        const maxEndLabel = currentMaxEndTime ? formatEndTime(currentMaxEndTime) : '';
+        extraHoursCurrent.textContent = currentExtraHours > 0
+          ? `You've added ${currentExtraHours} extra hour${currentExtraHours === 1 ? '' : 's'} (£${(currentExtraHours * currentExtraHourRate).toFixed(2)}).`
+          : (maxEndLabel ? `This day can run until ${maxEndLabel}.` : '');
+
+        // Options: 1..currentMaxExtraHours (hours that can still be added).
+        extraHoursSelect.innerHTML = '<option value="">Choose…</option>' +
+          Array.from({ length: currentMaxExtraHours }, (_, i) => i + 1)
+            .map((n) => `<option value="${n}">${n} hour${n === 1 ? '' : 's'} — £${(n * currentExtraHourRate).toFixed(2)}</option>`)
+            .join('');
+      }
+
+      async function handleAddExtraHours() {
+        const hours = parseInt(extraHoursSelect.value, 10);
+        if (!hours || hours < 1) {
+          extraHoursStatus.textContent = 'Choose how many hours to add.';
+          return;
+        }
+        addExtraHoursButton.disabled = true;
+        extraHoursStatus.textContent = 'Checking availability…';
+        try {
+          const response = await fetch(`${WORKER_URL}/api/bookings/${encodeURIComponent(currentBookingRef)}/extra-hours`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: currentBookingEmail, hours })
+          });
+          const data = await response.json();
+          if (!response.ok) {
+            throw new Error(data.message || data.error || 'Could not add extra hours.');
+          }
+          extraHoursStatus.textContent = data.paymentLinkUpdated === false
+            ? 'The hours were added, but the Stripe payment link could not be updated. Please contact the studio before making a payment.'
+            : (data.message || 'Extra hours added.');
+          extraHoursStatus.style.color = data.paymentLinkUpdated === false
+            ? 'var(--danger, #b91c1c)'
+            : 'var(--success, #059669)';
+          // Re-fetch the booking so the totals, stages and end time refresh.
+          await refreshBooking(currentBookingRef, currentBookingEmail);
+        } catch (error) {
+          extraHoursStatus.textContent = error.message || 'Could not add extra hours. Please try again.';
+          extraHoursStatus.style.color = 'var(--danger, #b91c1c)';
+        } finally {
+          addExtraHoursButton.disabled = false;
+        }
+      }
+
+      addExtraHoursButton.addEventListener('click', handleAddExtraHours);
 
       function renderClientRequests(requests) {
         currentClientRequests = requests;
@@ -1014,6 +1125,20 @@
         lookupForm.classList.remove('hidden');
       }
 
+      // Fetch a booking's status and re-render it. Used by the lookup form and
+      // after actions (e.g. adding extra hours) that change the booking.
+      function refreshBooking(ref, emailValue) {
+        return fetch(`${WORKER_URL}/api/bookings/${encodeURIComponent(ref)}/status?email=${encodeURIComponent(emailValue)}`)
+          .then(async (response) => {
+            if (!response.ok) {
+              const errorData = await response.json().catch(() => ({}));
+              throw new Error(errorData.error || 'This booking could not be found.');
+            }
+            return response.json();
+          })
+          .then((data) => renderBooking(data));
+      }
+
       function lookupBooking(ref, emailValue) {
         const bookingRef = (ref || '').trim();
         const emailAddress = (emailValue || '').trim();
@@ -1030,19 +1155,10 @@
         bookingDetails.classList.add('hidden');
         lookupForm.classList.remove('hidden');
 
-        fetch(`${WORKER_URL}/api/bookings/${encodeURIComponent(bookingRef)}/status?email=${encodeURIComponent(emailAddress)}`)
-          .then(async (response) => {
-            if (!response.ok) {
-              const errorData = await response.json().catch(() => ({}));
-              throw new Error(errorData.error || 'This booking could not be found.');
-            }
-            return response.json();
-          })
-          .then((data) => renderBooking(data))
-          .catch((error) => {
-            console.error(error);
-            showError('The booking reference and email did not match. Please try again, or contact us for help.');
-          });
+        refreshBooking(bookingRef, emailAddress).catch((error) => {
+          console.error(error);
+          showError('The booking reference and email did not match. Please try again, or contact us for help.');
+        });
       }
 
       lookupForm.addEventListener('submit', (event) => {

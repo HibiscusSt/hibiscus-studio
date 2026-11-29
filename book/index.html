@@ -2255,6 +2255,22 @@
             </div>
         </div>
 
+        <!-- Extra hours / late finish -->
+        <div class="deposit-info" id="extraHoursBox" style="margin-top:20px; display:none;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+                <div>
+                    <div style="font-weight:600; color:var(--text-primary);">Extra hours</div>
+                    <div style="font-size:0.78rem; color:var(--text-secondary);" id="extraHoursHint">£100 per hour</div>
+                </div>
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <button type="button" onclick="changeExtraHours(-1)" aria-label="Remove an hour" style="width:34px; height:34px; border-radius:50%; border:1px solid var(--border-color); background:#fff; font-size:18px; line-height:1; cursor:pointer; color:var(--text-primary);">−</button>
+                    <span id="extraHoursCount" style="min-width:24px; text-align:center; font-weight:600; color:var(--text-primary);">0</span>
+                    <button type="button" onclick="changeExtraHours(1)" aria-label="Add an hour" style="width:34px; height:34px; border-radius:50%; border:1px solid var(--border-color); background:#fff; font-size:18px; line-height:1; cursor:pointer; color:var(--text-primary);">+</button>
+                </div>
+            </div>
+            <div id="extraHoursEndTime" style="font-size:0.78rem; color:var(--text-secondary); margin-top:10px;"></div>
+        </div>
+
         <!-- Price breakdown -->
         <div class="deposit-info" id="bookingPriceBreakdown" style="margin-top:20px;">
             <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:12px; border-bottom:1px solid var(--border-color); margin-bottom:12px;">
@@ -2274,6 +2290,10 @@
                     <span>Extras</span>
                     <span id="summaryExtrasTotal">£0</span>
                 </div>
+                <div style="display:none; justify-content:space-between; gap:12px;" id="summaryExtraHoursRow">
+                    <span id="summaryExtraHoursLabel">Extra hours</span>
+                    <span id="summaryExtraHoursAmount">£0</span>
+                </div>
                 <div style="display:none; justify-content:space-between; gap:12px;" id="summaryDiscountRow">
                     <span id="summaryDiscountLabel" style="color:var(--success);">Discount</span>
                     <span id="summaryDiscountAmount" style="color:var(--success);">£0</span>
@@ -2284,7 +2304,7 @@
                 </div>
             </div>
             <div class="main" style="margin-top:14px;">
-                <span class="label">50% reservation fee</span>
+                <span class="label" id="summaryDueNowLabel">50% reservation fee</span>
                 <span class="amount" id="summaryReservationFee">£233</span>
             </div>
             <div class="note" id="summaryRemainingBalance">£232 remaining balance will be emailed to you after booking</div>
@@ -2397,11 +2417,11 @@
                     <span class="summary-value" id="receiptDiscountAmount" style="color:var(--success);">£0</span>
                 </div>
                 <div class="summary-row">
-                    <span class="summary-label">Reservation fee paid</span>
+                    <span class="summary-label" id="receiptDueNowLabel">Amount due now</span>
                     <span class="summary-value" id="receiptDeposit">£150</span>
                 </div>
                 <div class="summary-row">
-                    <span class="summary-label">Remaining balance</span>
+                    <span class="summary-label" id="receiptBalanceLabel">Remaining hire balance</span>
                     <span class="summary-value" id="receiptRemainingBalance">£0</span>
                 </div>
             </div>
@@ -2537,6 +2557,7 @@
         var selectedTimeStart = null;
         var selectedTimeEnd = null;
         var selectedTimeLabel = null;
+        var selectedExtraHours = 0;
         var selectedGuests = null;
         var isViewing = false;
 
@@ -3730,12 +3751,84 @@
             selectedTimeStart = start;
             selectedTimeEnd = end;
             selectedTimeLabel = label;
+            selectedExtraHours = 0; // reset — max depends on the chosen end time
             window.selectedTimeStart = start;
             window.selectedTimeEnd = end;
             window.selectedTimeLabel = label;
 
             // Now advance to guests
             setTimeout(() => goToStep(6), 200);
+        }
+
+        // ── Extra hours / late finish ──
+        // Whole-hour extensions of the end time. £100/hr. Max end time is 10pm on
+        // weekdays and midnight on Fri/Sat (the "late finish").
+        function getMaxExtraHours() {
+            if (!selectedDate || !selectedTimeEnd) return 0;
+            const day = new Date(selectedDate + 'T12:00:00').getDay(); // 5=Fri, 6=Sat
+            const maxEnd = (day === 5 || day === 6) ? 24 : 22;
+            const parts = selectedTimeEnd.split(':').map(Number);
+            const cur = (parts[0] || 0) * 60 + (parts[1] || 0);
+            return Math.max(0, Math.floor(((maxEnd * 60) - cur) / 60));
+        }
+
+        function getEndTimeWithExtra() {
+            if (!selectedTimeEnd || !selectedExtraHours) return selectedTimeEnd;
+            const parts = selectedTimeEnd.split(':').map(Number);
+            let total = (parts[0] || 0) * 60 + (parts[1] || 0) + selectedExtraHours * 60;
+            if (total >= 1440) total = 1440;
+            if (total === 1440) return '00:00';
+            const hh = Math.floor(total / 60);
+            const mm = total % 60;
+            return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+        }
+
+        function formatEndTime(t) {
+            if (t === '00:00' || t === '24:00') return 'Midnight';
+            return formatTime(t);
+        }
+
+        function changeExtraHours(delta) {
+            const max = getMaxExtraHours();
+            selectedExtraHours = Math.max(0, Math.min(max, (selectedExtraHours || 0) + delta));
+            updateSummary();
+        }
+
+        // Update the extra-hours control + the price-breakdown row. Called from
+        // updateSummary so it stays in sync whenever the summary re-renders.
+        function renderExtraHours() {
+            const box = document.getElementById('extraHoursBox');
+            const row = document.getElementById('summaryExtraHoursRow');
+            if (!box || !row) return;
+
+            const max = isViewing ? 0 : getMaxExtraHours();
+            if (selectedExtraHours > max) selectedExtraHours = max;
+            if (selectedExtraHours < 0) selectedExtraHours = 0;
+
+            if (max <= 0) {
+                box.style.display = 'none';
+                row.style.display = 'none';
+                return;
+            }
+
+            box.style.display = 'block';
+            document.getElementById('extraHoursCount').textContent = selectedExtraHours;
+            document.getElementById('extraHoursHint').textContent =
+                `£100 per hour · up to ${max} more hour${max === 1 ? '' : 's'}`;
+            const endEl = document.getElementById('extraHoursEndTime');
+            endEl.textContent = selectedExtraHours > 0
+                ? `New end time: ${formatEndTime(getEndTimeWithExtra())}`
+                : '';
+
+            const cost = selectedExtraHours * 100;
+            if (cost > 0) {
+                row.style.display = 'flex';
+                document.getElementById('summaryExtraHoursLabel').textContent =
+                    `Extra hours (${selectedExtraHours} × £100)`;
+                document.getElementById('summaryExtraHoursAmount').textContent = `£${cost}`;
+            } else {
+                row.style.display = 'none';
+            }
         }
 
         function selectGuests(el, count) {
@@ -3839,17 +3932,35 @@
             goToStep(1);
         }
 
+        function isBookingWithin14Days() {
+            if (!selectedDateObj?.date) return false;
+            const todayParts = new Intl.DateTimeFormat('en-GB', {
+                timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit'
+            }).formatToParts(new Date()).reduce((parts, part) => {
+                if (part.type !== 'literal') parts[part.type] = part.value;
+                return parts;
+            }, {});
+            const today = Date.UTC(Number(todayParts.year), Number(todayParts.month) - 1, Number(todayParts.day));
+            const eventDate = Date.parse(`${selectedDateObj.date}T00:00:00Z`);
+            const daysUntil = Math.floor((eventDate - today) / 86400000);
+            return daysUntil >= 0 && daysUntil < 14;
+        }
+
         function calculateReservationQuote() {
             const pricing = getPricingForEventType(selectedEventType);
             const basePrice = pricing[selectedDuration]?.price || selectedDurationPrice || 465;
             const isWeekend = selectedDateObj && ['Sat', 'Sun'].includes(selectedDateObj.day);
+            const within14Days = isBookingWithin14Days();
             const weekendPremium = isWeekend ? Math.round(basePrice * 0.1 * 100) / 100 : 0;
             // Venue hire fee excluding extras — the discount applies to this only
             // (matches the backend's hireFeeBase / applyDiscountToPricing).
             const hireFeeBase = basePrice + weekendPremium;
-            const subtotal = hireFeeBase + extrasTotal;
+            // Extra hours are a flat £100/hr, not subject to the weekend premium
+            // or the discount (matches the backend's extraHoursCost).
+            const extraHoursCost = (selectedExtraHours || 0) * 100;
+            const subtotal = hireFeeBase + extrasTotal + extraHoursCost;
             const deposit = Math.round(subtotal * 0.5 * 100) / 100;
-            const remaining = Math.round((subtotal - deposit) * 100) / 100;
+            const remaining = within14Days ? 0 : Math.round((subtotal - deposit) * 100) / 100;
 
             // Apply the validated discount to the venue hire fee only.
             let discountAmount = 0;
@@ -3861,20 +3972,24 @@
                 discountAmount = Math.round(hireFeeBase * discountValidation.discount / 100 * 100) / 100;
                 discountedSubtotal = Math.round((subtotal - discountAmount) * 100) / 100;
                 discountedDeposit = Math.round(discountedSubtotal * 0.5 * 100) / 100;
-                discountedRemaining = Math.round((discountedSubtotal - discountedDeposit) * 100) / 100;
+                discountedRemaining = within14Days ? 0 : Math.round((discountedSubtotal - discountedDeposit) * 100) / 100;
             }
+            const amountDueNow = within14Days ? discountedSubtotal : discountedDeposit;
 
             return {
                 basePrice,
                 weekendPremium,
                 hireFeeBase,
+                extraHoursCost,
                 subtotal,
                 deposit,
                 remaining,
                 discountAmount,
                 discountedSubtotal,
                 discountedDeposit,
-                discountedRemaining
+                discountedRemaining,
+                within14Days,
+                amountDueNow
             };
         }
 
@@ -4017,6 +4132,7 @@
             document.getElementById('summaryReservationFee').textContent = `£${quote.discountedDeposit.toFixed(2)}`;
             document.getElementById('summaryRemainingBalance').textContent = `£${quote.discountedRemaining.toFixed(2)} remaining balance will be emailed to you after booking`;
 
+            renderExtraHours();
             updateDepositAmount();
 
             // Render event vibe content
@@ -4063,6 +4179,9 @@
             }
 
             const discountCode = (document.getElementById('inputDiscountCode').value || '').trim();
+            // If extra hours were added, send the extended end time — the backend
+            // derives the extra-hour count (and price) from the times.
+            const finalEndTime = getEndTimeWithExtra();
             const bookingPayload = {
                 name: document.getElementById('inputName').value.trim(),
                 email: document.getElementById('inputEmail').value.trim(),
@@ -4072,7 +4191,8 @@
                 guestCount: selectedGuests,
                 duration: Number(selectedDuration),
                 startTime: selectedTimeStart,
-                endTime: selectedTimeEnd,
+                endTime: finalEndTime,
+                extraHours: selectedExtraHours || 0,
                 notes: '',
                 discountCode: discountCode || undefined,
                 postcode: (document.getElementById('inputPostcode').value || '').trim() || undefined,
@@ -4102,18 +4222,29 @@
 
                 document.getElementById('receiptEvent').textContent = eventTypeLabels[selectedEventType] || '—';
                 document.getElementById('receiptDate').textContent = `${selectedDateObj.day} ${selectedDateObj.num} ${selectedDateObj.month} ${selectedDateObj.date ? selectedDateObj.date.split('-')[0] : new Date().getFullYear()}`;
-                document.getElementById('receiptTime').textContent = `${formatTime(selectedTimeStart)} → ${formatTime(selectedTimeEnd)} (${selectedDuration}hrs)`;
+                const receiptEnd = formatEndTime(getEndTimeWithExtra());
+                document.getElementById('receiptTime').textContent = `${formatTime(selectedTimeStart)} → ${receiptEnd} (${selectedDuration}hrs${selectedExtraHours ? ` + ${selectedExtraHours} extra` : ''})`;
 
                 const quote = calculateReservationQuote();
                 // Prefer the backend's authoritative totals (they include any discount).
                 const backendHireTotal = (data && (data.hireTotal ?? data.total));
                 const backendDeposit = (data && (data.hireDeposit ?? data.deposit));
-                const paidDeposit = backendDeposit ?? quote.discountedDeposit;
                 const hireTotal = backendHireTotal ?? quote.discountedSubtotal;
-                const remainingBalance = Math.round((hireTotal - paidDeposit) * 100) / 100;
+                const amountDueNow = data && data.within14Days
+                    ? hireTotal
+                    : (backendDeposit ?? quote.discountedDeposit);
+                const remainingBalance = data && data.within14Days
+                    ? 0
+                    : Math.round((hireTotal - amountDueNow) * 100) / 100;
                 document.getElementById('receiptSubtotal').textContent = `£${hireTotal.toFixed(2)}`;
-                document.getElementById('receiptDeposit').textContent = `£${paidDeposit.toFixed(2)}`;
+                document.getElementById('receiptDeposit').textContent = `£${amountDueNow.toFixed(2)}`;
                 document.getElementById('receiptRemainingBalance').textContent = `£${remainingBalance.toFixed(2)}`;
+                const dueNowLabel = document.getElementById('receiptDueNowLabel');
+                if (dueNowLabel) {
+                    dueNowLabel.textContent = data && (data.paymentLinkUnavailable || data.testMode)
+                        ? 'Amount due now (not paid)'
+                        : (data && data.within14Days ? 'Full hire payment due now' : 'Reservation fee due now');
+                }
 
                 // Show the discount line if the backend applied one.
                 const discountRow = document.getElementById('receiptDiscountRow');
@@ -4128,7 +4259,11 @@
 
                 const successMessage = document.querySelector('#step9 .confirm-text');
                 if (successMessage) {
-                    successMessage.innerHTML = 'Your booking has been received. We have collected the 50% advance payment and will email you the remaining balance for payment.';
+                    successMessage.textContent = data && data.paymentLinkUnavailable
+                        ? 'Your booking request was received, but we could not create a secure payment link. No payment has been taken. Please contact Hibiscus Studio to arrange payment and secure your date.'
+                        : (data && data.within14Days
+                            ? 'Your booking has been received. The full studio hire payment is due now; we will email you the remaining booking details.'
+                            : 'Your booking has been received. The reservation fee is due now to secure your date, and we will email you the remaining balance details.');
                 }
 
                 document.querySelectorAll('.step').forEach(s => s.classList.remove('active'));
@@ -4229,15 +4364,17 @@
 
         function updateDepositAmount() {
             const quote = calculateReservationQuote();
-            const deposit = quote.discountedDeposit;
+            const deposit = quote.amountDueNow;
             const remaining = quote.discountedRemaining;
 
             const amountEl = document.querySelector('.deposit-info .amount');
             const noteEl = document.querySelector('.deposit-info .note');
             if (amountEl) amountEl.textContent = `£${deposit.toFixed(2)}`;
-            if (noteEl) noteEl.textContent = `£${remaining.toFixed(2)} remaining balance will be emailed to you after booking`;
+            if (noteEl) noteEl.textContent = quote.within14Days
+                ? 'Full studio hire is due now. The refundable damage deposit is paid separately.'
+                : `£${remaining.toFixed(2)} remaining balance will be emailed to you after booking`;
             const payBtn = document.getElementById('reviewPayBtn');
-            if (payBtn) payBtn.textContent = `Pay £${deposit.toFixed(2)} Reservation Fee`;
+            if (payBtn) payBtn.textContent = `Pay £${deposit.toFixed(2)} ${quote.within14Days ? 'Studio Hire' : 'Reservation Fee'}`;
 
             const hireSubtotalEl = document.getElementById('summaryHireSubtotal');
             const weekendPremiumEl = document.getElementById('summaryWeekendPremium');
@@ -4249,8 +4386,12 @@
             if (weekendPremiumEl) weekendPremiumEl.textContent = `£${quote.weekendPremium.toFixed(2)}`;
             if (extrasTotalEl) extrasTotalEl.textContent = `£${extrasTotal.toFixed(2)}`;
             if (subtotalEl) subtotalEl.textContent = `£${quote.discountedSubtotal.toFixed(2)}`;
-            if (reservationFeeEl) reservationFeeEl.textContent = `£${quote.discountedDeposit.toFixed(2)}`;
-            if (remainingBalanceEl) remainingBalanceEl.textContent = `£${quote.discountedRemaining.toFixed(2)} remaining balance will be emailed to you after booking`;
+            if (reservationFeeEl) reservationFeeEl.textContent = `£${quote.amountDueNow.toFixed(2)}`;
+            const dueNowLabel = document.getElementById('summaryDueNowLabel');
+            if (dueNowLabel) dueNowLabel.textContent = quote.within14Days ? 'Full studio hire due now' : '50% reservation fee';
+            if (remainingBalanceEl) remainingBalanceEl.textContent = quote.within14Days
+                ? 'No remaining studio hire balance. The refundable damage deposit is separate.'
+                : `£${quote.discountedRemaining.toFixed(2)} remaining balance will be emailed to you after booking`;
         }
 
         function startOver() {
@@ -4265,6 +4406,7 @@
             selectedTimeStart = null;
             selectedTimeEnd = null;
             selectedTimeLabel = null;
+            selectedExtraHours = 0;
             selectedGuests = null;
             isViewing = false;
             selectedExtras = {};
