@@ -328,9 +328,8 @@
       const splitBox = document.getElementById('splitBox');
       const stagesHost = document.getElementById('stages');
       if (Array.isArray(data.stages) && data.stages.length) {
-        document.getElementById('splitIntro').textContent = data.within14Days
-          ? 'Because your event is within 14 days, the full studio hire was charged today — there is no later balance.'
-          : 'Your studio hire is split into two equal parts: 50% to secure your date, and 50% due 14 days before your event.';
+        document.getElementById('splitIntro').textContent =
+          'Your studio hire is split into two equal parts: 50% to secure your date, and 50% due within 14 days of your booking.';
         stagesHost.innerHTML = data.stages.map(renderStage).join('');
         splitBox.style.display = 'block';
       }

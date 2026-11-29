@@ -3938,21 +3938,10 @@
         }
 
         function isBookingWithin14Days() {
-            // selectedDate holds the real YYYY-MM-DD string. (selectedDateObj only
-            // carries {day,num,month} — it has no .date, so reading it here always
-            // returned false and the client always showed 50% even when the server
-            // correctly charged the full amount for a within-14-days booking.)
-            if (!selectedDate) return false;
-            const todayParts = new Intl.DateTimeFormat('en-GB', {
-                timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit'
-            }).formatToParts(new Date()).reduce((parts, part) => {
-                if (part.type !== 'literal') parts[part.type] = part.value;
-                return parts;
-            }, {});
-            const today = Date.UTC(Number(todayParts.year), Number(todayParts.month) - 1, Number(todayParts.day));
-            const eventDate = Date.parse(`${selectedDate}T00:00:00Z`);
-            const daysUntil = Math.floor((eventDate - today) / 86400000);
-            return daysUntil >= 0 && daysUntil < 14;
+            // The hire fee is ALWAYS split 50/50. The "14 days" refers to the
+            // balance deadline (due within 14 days of booking), not to the event
+            // date — so this always returns false (no full-charge path).
+            return false;
         }
 
         function calculateReservationQuote() {
@@ -3969,7 +3958,7 @@
             const extraHoursCost = (selectedExtraHours || 0) * 100;
             const subtotal = hireFeeBase + extrasTotal + extraHoursCost;
             const deposit = Math.round(subtotal * 0.5 * 100) / 100;
-            const remaining = within14Days ? 0 : Math.round((subtotal - deposit) * 100) / 100;
+            const remaining = Math.round((subtotal - deposit) * 100) / 100;
 
             // Apply the validated discount to the venue hire fee only.
             let discountAmount = 0;
@@ -3981,9 +3970,9 @@
                 discountAmount = Math.round(hireFeeBase * discountValidation.discount / 100 * 100) / 100;
                 discountedSubtotal = Math.round((subtotal - discountAmount) * 100) / 100;
                 discountedDeposit = Math.round(discountedSubtotal * 0.5 * 100) / 100;
-                discountedRemaining = within14Days ? 0 : Math.round((discountedSubtotal - discountedDeposit) * 100) / 100;
+                discountedRemaining = Math.round((discountedSubtotal - discountedDeposit) * 100) / 100;
             }
-            const amountDueNow = within14Days ? discountedSubtotal : discountedDeposit;
+            const amountDueNow = discountedDeposit;
 
             return {
                 basePrice,
@@ -4255,12 +4244,8 @@
                 const backendHireTotal = (data && (data.hireTotal ?? data.total));
                 const backendDeposit = (data && (data.hireDeposit ?? data.deposit));
                 const hireTotal = backendHireTotal ?? quote.discountedSubtotal;
-                const amountDueNow = data && data.within14Days
-                    ? hireTotal
-                    : (backendDeposit ?? quote.discountedDeposit);
-                const remainingBalance = data && data.within14Days
-                    ? 0
-                    : Math.round((hireTotal - amountDueNow) * 100) / 100;
+                const amountDueNow = backendDeposit ?? quote.discountedDeposit;
+                const remainingBalance = Math.round((hireTotal - amountDueNow) * 100) / 100;
                 document.getElementById('receiptSubtotal').textContent = `£${hireTotal.toFixed(2)}`;
                 document.getElementById('receiptDeposit').textContent = `£${amountDueNow.toFixed(2)}`;
                 document.getElementById('receiptRemainingBalance').textContent = `£${remainingBalance.toFixed(2)}`;
@@ -4268,20 +4253,16 @@
                 if (dueNowLabel) {
                     dueNowLabel.textContent = data && (data.paymentLinkUnavailable || data.testMode)
                         ? 'Amount due now (not paid)'
-                        : (data && data.within14Days ? 'Full studio hire — due now' : '50% reservation fee — due now');
+                        : '50% reservation fee — due now';
                 }
 
-                // Make the balance row reflect the 50/50 split (hidden when the
-                // full amount is already due now, i.e. booked within 14 days).
+                // The balance row always reflects the fixed second 50%, due
+                // within 14 days of the booking.
                 const balanceLabel = document.getElementById('receiptBalanceLabel');
                 const balanceRow = balanceLabel ? balanceLabel.closest('.summary-row') : null;
                 if (balanceLabel && balanceRow) {
-                    if (data && data.within14Days) {
-                        balanceRow.style.display = 'none';
-                    } else {
-                        balanceRow.style.display = '';
-                        balanceLabel.textContent = '50% balance — due 14 days before your event';
-                    }
+                    balanceRow.style.display = '';
+                    balanceLabel.textContent = '50% balance — due within 14 days of booking';
                 }
 
                 // Link the client straight to their portal from the receipt.
@@ -4306,9 +4287,7 @@
                 if (successMessage) {
                     successMessage.textContent = data && data.paymentLinkUnavailable
                         ? 'Your booking request was received, but we could not create a secure payment link. No payment has been taken. Please contact Hibiscus Studio to arrange payment and secure your date.'
-                        : (data && data.within14Days
-                            ? 'Your booking has been received. The full studio hire payment is due now; we will email you the remaining booking details.'
-                            : 'Your booking has been received. The reservation fee is due now to secure your date, and we will email you the remaining balance details.');
+                        : 'Your booking has been received. The reservation fee is due now to secure your date, and we will email you the remaining balance details.';
                 }
 
                 document.querySelectorAll('.step').forEach(s => s.classList.remove('active'));
@@ -4415,11 +4394,9 @@
             const amountEl = document.querySelector('.deposit-info .amount');
             const noteEl = document.querySelector('.deposit-info .note');
             if (amountEl) amountEl.textContent = `£${deposit.toFixed(2)}`;
-            if (noteEl) noteEl.textContent = quote.within14Days
-                ? 'Full studio hire is due now. The refundable damage deposit is paid separately.'
-                : `£${remaining.toFixed(2)} remaining balance will be emailed to you after booking`;
+            if (noteEl) noteEl.textContent = `£${remaining.toFixed(2)} remaining balance will be emailed to you after booking`;
             const payBtn = document.getElementById('reviewPayBtn');
-            if (payBtn) payBtn.textContent = `Pay £${deposit.toFixed(2)} ${quote.within14Days ? 'Studio Hire' : 'Reservation Fee'}`;
+            if (payBtn) payBtn.textContent = `Pay £${deposit.toFixed(2)} Reservation Fee`;
 
             const hireSubtotalEl = document.getElementById('summaryHireSubtotal');
             const weekendPremiumEl = document.getElementById('summaryWeekendPremium');
@@ -4433,10 +4410,8 @@
             if (subtotalEl) subtotalEl.textContent = `£${quote.discountedSubtotal.toFixed(2)}`;
             if (reservationFeeEl) reservationFeeEl.textContent = `£${quote.amountDueNow.toFixed(2)}`;
             const dueNowLabel = document.getElementById('summaryDueNowLabel');
-            if (dueNowLabel) dueNowLabel.textContent = quote.within14Days ? 'Full studio hire due now' : '50% reservation fee';
-            if (remainingBalanceEl) remainingBalanceEl.textContent = quote.within14Days
-                ? 'No remaining studio hire balance. The refundable damage deposit is separate.'
-                : `£${quote.discountedRemaining.toFixed(2)} remaining balance will be emailed to you after booking`;
+            if (dueNowLabel) dueNowLabel.textContent = '50% reservation fee';
+            if (remainingBalanceEl) remainingBalanceEl.textContent = `£${quote.discountedRemaining.toFixed(2)} remaining balance will be emailed to you after booking`;
         }
 
         function startOver() {
