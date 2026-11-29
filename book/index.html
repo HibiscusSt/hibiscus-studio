@@ -3938,7 +3938,11 @@
         }
 
         function isBookingWithin14Days() {
-            if (!selectedDateObj?.date) return false;
+            // selectedDate holds the real YYYY-MM-DD string. (selectedDateObj only
+            // carries {day,num,month} — it has no .date, so reading it here always
+            // returned false and the client always showed 50% even when the server
+            // correctly charged the full amount for a within-14-days booking.)
+            if (!selectedDate) return false;
             const todayParts = new Intl.DateTimeFormat('en-GB', {
                 timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit'
             }).formatToParts(new Date()).reduce((parts, part) => {
@@ -3946,7 +3950,7 @@
                 return parts;
             }, {});
             const today = Date.UTC(Number(todayParts.year), Number(todayParts.month) - 1, Number(todayParts.day));
-            const eventDate = Date.parse(`${selectedDateObj.date}T00:00:00Z`);
+            const eventDate = Date.parse(`${selectedDate}T00:00:00Z`);
             const daysUntil = Math.floor((eventDate - today) / 86400000);
             return daysUntil >= 0 && daysUntil < 14;
         }
@@ -4242,7 +4246,7 @@
                 }
 
                 document.getElementById('receiptEvent').textContent = eventTypeLabels[selectedEventType] || '—';
-                document.getElementById('receiptDate').textContent = `${selectedDateObj.day} ${selectedDateObj.num} ${selectedDateObj.month} ${selectedDateObj.date ? selectedDateObj.date.split('-')[0] : new Date().getFullYear()}`;
+                document.getElementById('receiptDate').textContent = `${selectedDateObj.day} ${selectedDateObj.num} ${selectedDateObj.month} ${(selectedDate || '').split('-')[0] || new Date().getFullYear()}`;
                 const receiptEnd = formatEndTime(getEndTimeWithExtra());
                 document.getElementById('receiptTime').textContent = `${formatTime(selectedTimeStart)} → ${receiptEnd} (${selectedDuration}hrs${selectedExtraHours ? ` + ${selectedExtraHours} extra` : ''})`;
 
