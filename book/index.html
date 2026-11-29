@@ -2373,7 +2373,7 @@
             </div>
         </div>
 
-        <button class="btn btn-primary" onclick="showConfirmation()" id="reviewPayBtn">Pay £150 Reservation Fee</button>
+        <button class="btn btn-primary" onclick="showConfirmation()" id="reviewPayBtn">Confirm Booking</button>
         <button class="btn btn-secondary" onclick="goToStep(7)" style="position:static; margin:12px auto 0; display:block;">← Back</button>
     </div>
 
@@ -2381,7 +2381,7 @@
     <div class="step" id="step9">
         <div class="confirmation">
             <div class="confirm-icon">✓</div>
-            <h2 class="confirm-title">Booking Confirmed!</h2>
+            <h2 class="confirm-title">Booking Received!</h2>
             <p class="confirm-text">
                 We've sent a confirmation to your email.<br>
                 See you at Hibiscus Studio! 💜
@@ -2421,12 +2421,15 @@
                     <span class="summary-value" id="receiptDeposit">£150</span>
                 </div>
                 <div class="summary-row">
-                    <span class="summary-label" id="receiptBalanceLabel">50% balance — due before your event</span>
+                    <span class="summary-label" id="receiptBalanceLabel">50% balance — due within 14 days of booking</span>
                     <span class="summary-value" id="receiptRemainingBalance">£0</span>
                 </div>
             </div>
         </div>
-        <a id="receiptPortalLink" href="#" target="_blank" class="btn btn-primary" style="position:static; display:none; align-items:center; justify-content:center; gap:8px; text-decoration:none; margin:16px auto 0; max-width:340px;">
+        <a id="receiptPayBtn" href="#" target="_blank" class="btn btn-primary" style="position:static; display:none; align-items:center; justify-content:center; gap:8px; text-decoration:none; margin:16px auto 0; max-width:340px;">
+            Pay <span id="receiptPayAmount"></span> Reservation Fee
+        </a>
+        <a id="receiptPortalLink" href="#" target="_blank" class="btn btn-secondary" style="position:static; display:none; align-items:center; justify-content:center; gap:8px; text-decoration:none; margin:12px auto 0; max-width:340px;">
             Go to your booking portal
         </a>
         <a href="https://www.instagram.com/hibiscusstudiosuk/" target="_blank" class="btn btn-secondary" style="position:static; display:flex; align-items:center; justify-content:center; gap:8px; text-decoration:none; margin:12px auto 0;">
@@ -4186,7 +4189,7 @@
             }
 
             const btn = document.getElementById('reviewPayBtn');
-            const originalText = btn ? btn.textContent : 'Pay Reservation Fee';
+            const originalText = btn ? btn.textContent : 'Confirm Booking';
             if (btn) {
                 btn.disabled = true;
                 btn.textContent = 'Processing...';
@@ -4227,12 +4230,10 @@
                 });
             })
             .then(function(data) {
-                // 50% reservation fee is collected here via Stripe checkout.
-                // The rest of the balance is sent by email and invoiced separately.
-                if (data && data.stripeCheckoutUrl) {
-                    window.location.href = data.stripeCheckoutUrl;
-                    return;
-                }
+                // The booking is created first and the customer lands on the
+                // "Booking Received" page. The 50% reservation fee is paid via
+                // the Stripe checkout link shown on that page (or from the
+                // confirmation email / portal); the balance is invoiced later.
 
                 document.getElementById('receiptEvent').textContent = eventTypeLabels[selectedEventType] || '—';
                 document.getElementById('receiptDate').textContent = `${selectedDateObj.day} ${selectedDateObj.num} ${selectedDateObj.month} ${(selectedDate || '').split('-')[0] || new Date().getFullYear()}`;
@@ -4272,6 +4273,20 @@
                     portalLink.style.display = 'flex';
                 }
 
+                // Show the "Pay reservation fee" button when a Stripe checkout
+                // link was created. Hidden when the link is unavailable — the
+                // customer can still pay from the confirmation email or portal.
+                const payBtn = document.getElementById('receiptPayBtn');
+                if (payBtn) {
+                    if (data && data.stripeCheckoutUrl && !data.paymentLinkUnavailable) {
+                        payBtn.href = data.stripeCheckoutUrl;
+                        document.getElementById('receiptPayAmount').textContent = `£${amountDueNow.toFixed(2)}`;
+                        payBtn.style.display = 'flex';
+                    } else {
+                        payBtn.style.display = 'none';
+                    }
+                }
+
                 // Show the discount line if the backend applied one.
                 const discountRow = document.getElementById('receiptDiscountRow');
                 if (data && data.discount && data.discount.discountAmount > 0) {
@@ -4287,7 +4302,7 @@
                 if (successMessage) {
                     successMessage.textContent = data && data.paymentLinkUnavailable
                         ? 'Your booking request was received, but we could not create a secure payment link. No payment has been taken. Please contact Hibiscus Studio to arrange payment and secure your date.'
-                        : 'Your booking has been received. The reservation fee is due now to secure your date, and we will email you the remaining balance details.';
+                        : 'Your booking has been received. Pay the 50% reservation fee below to secure your date — we will email you the remaining balance details.';
                 }
 
                 document.querySelectorAll('.step').forEach(s => s.classList.remove('active'));
@@ -4296,7 +4311,7 @@
             })
             .catch(function(err) {
                 console.error('Booking submission failed:', err);
-                alert('We could not start the payment for this booking. Please try again in a moment, or contact us on Instagram @hibiscusstudiosuk');
+                alert('We could not complete your booking. Please try again in a moment, or contact us on Instagram @hibiscusstudiosuk');
                 if (btn) {
                     btn.disabled = false;
                     btn.textContent = originalText;
@@ -4396,7 +4411,7 @@
             if (amountEl) amountEl.textContent = `£${deposit.toFixed(2)}`;
             if (noteEl) noteEl.textContent = `£${remaining.toFixed(2)} remaining balance will be emailed to you after booking`;
             const payBtn = document.getElementById('reviewPayBtn');
-            if (payBtn) payBtn.textContent = `Pay £${deposit.toFixed(2)} Reservation Fee`;
+            if (payBtn) payBtn.textContent = 'Confirm Booking';
 
             const hireSubtotalEl = document.getElementById('summaryHireSubtotal');
             const weekendPremiumEl = document.getElementById('summaryWeekendPremium');
@@ -4457,7 +4472,7 @@
             document.querySelector('.deposit-info .amount').textContent = '£233';
             document.querySelector('.deposit-info .note').textContent = '£232 remaining balance will be emailed to you after booking';
             const payBtn = document.getElementById('reviewPayBtn');
-            if (payBtn) payBtn.textContent = 'Pay £233 Reservation Fee';
+            if (payBtn) payBtn.textContent = 'Confirm Booking';
 
             // Go back to step 0 (intent selection)
             goToStep(0);
