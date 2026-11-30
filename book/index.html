@@ -2443,7 +2443,7 @@
         <div class="viewing-info">
             <div class="icon">👀</div>
             <div class="title">Book a Viewing</div>
-            <div class="desc">20 minutes · Tuesdays at 2pm</div>
+            <div class="desc">20 minutes · Tuesdays, Thursdays & Fridays at 2pm</div>
         </div>
         <p class="step-title">Pick a day</p>
         <div class="date-cards" id="viewingDates"></div>
@@ -3292,7 +3292,7 @@
 
         // ===== VIEWING FLOW FUNCTIONS =====
         async function goToViewingTimeSelection() {
-            // 20-minute viewing slots per Rochelle's spec: 2pm-3:40pm
+            // 20-minute viewing slots per Rochelle's spec: 2pm-4pm
             const viewingSlots = [
                 { start: '14:00', end: '14:20', label: '2:00pm' },
                 { start: '14:20', end: '14:40', label: '2:20pm' },
@@ -4328,19 +4328,19 @@
             document.getElementById('stepViewing').classList.add('active');
 
             const container = document.getElementById('viewingDates');
-            // Show a loading state while we check each Tuesday
+            // Show a loading state while we check each viewing day
             container.innerHTML = `
                 <div style="grid-column:1/-1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:3rem 1.5rem; text-align:center; min-height:200px;">
                     <div style="width:48px; height:48px; border:3px solid var(--text-secondary); border-top-color:transparent; border-radius:50%; animation:spin 1s linear infinite; margin-bottom:1.5rem; opacity:0.5;"></div>
                     <div style="font-size:1.1rem; color:var(--text-secondary);">Checking availability…</div>
                 </div>`;
 
-            // Viewings are Tuesday only — pull from 3 months to ensure availability
+            // Viewings run on Tuesday, Thursday and Friday — pull from 3 months to ensure availability
             const allWeekdays = datesByMonth.thisMonth.weekday.concat(datesByMonth.nextMonth.weekday).concat(datesByMonth.later.weekday);
-            const tuesdaysOnly = allWeekdays.filter(d => d.day === 'Tue');
+            const viewingDays = allWeekdays.filter(d => d.day === 'Tue' || d.day === 'Thu' || d.day === 'Fri');
 
-            // Fetch per-Tuesday 20-min slot availability in parallel.
-            const withAvail = await Promise.all(tuesdaysOnly.map(async d => {
+            // Fetch per-viewing-day 20-min slot availability in parallel.
+            const withAvail = await Promise.all(viewingDays.map(async d => {
                 try {
                     const res = await fetch(`${HBS_BACKEND_URL}/api/viewing-availability?date=${d.date}`);
                     if (!res.ok) throw new Error('availability check failed');
@@ -4354,8 +4354,8 @@
                 }
             }));
 
-            // If literally every Tuesday is fully booked, surface a friendly
-            // empty state instead of rendering 6 grayed-out cards.
+            // If literally every viewing day is fully booked, surface a friendly
+            // empty state instead of rendering grayed-out cards.
             const anyAvailable = withAvail.some(d => !d.fullyBooked);
             if (!anyAvailable) {
                 container.innerHTML = `
@@ -4367,7 +4367,7 @@
                 return;
             }
 
-            // Render all Tuesdays, with fully-booked ones grayed out and
+            // Render all viewing days, with fully-booked ones grayed out and
             // unavailable to click.
             container.innerHTML = withAvail.map(d => {
                 const cls = d.fullyBooked ? 'date-card booked' : 'date-card';
