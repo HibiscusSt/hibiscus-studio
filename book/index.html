@@ -2443,7 +2443,7 @@
         <div class="viewing-info">
             <div class="icon">👀</div>
             <div class="title">Book a Viewing</div>
-            <div class="desc">20 minutes · Tuesdays, Thursdays & Fridays at 2pm</div>
+            <div class="desc">20 minutes · Tuesdays 2pm, Thursdays 6:30pm & Saturdays 9am</div>
         </div>
         <p class="step-title">Pick a day</p>
         <div class="date-cards" id="viewingDates"></div>
@@ -3291,17 +3291,16 @@
         }
 
         // ===== VIEWING FLOW FUNCTIONS =====
-        async function goToViewingTimeSelection() {
-            // 20-minute viewing slots per Rochelle's spec: 2pm-4pm
-            const viewingSlots = [
-                { start: '14:00', end: '14:20', label: '2:00pm' },
-                { start: '14:20', end: '14:40', label: '2:20pm' },
-                { start: '14:40', end: '15:00', label: '2:40pm' },
-                { start: '15:00', end: '15:20', label: '3:00pm' },
-                { start: '15:20', end: '15:40', label: '3:20pm' },
-                { start: '15:40', end: '16:00', label: '3:40pm' }
-            ];
+        function formatViewingTimeLabel(hhmm) {
+            const parts = String(hhmm).split(':');
+            let h = parseInt(parts[0], 10);
+            const m = parts[1] || '00';
+            const ampm = h >= 12 ? 'pm' : 'am';
+            h = h % 12 === 0 ? 12 : h % 12;
+            return h + ':' + m + ampm;
+        }
 
+        async function goToViewingTimeSelection() {
             const container = document.getElementById('viewingTimeSlots');
             document.getElementById('progressFill').style.width = '50%'; // Step 2 of 4
             document.querySelectorAll('.step').forEach(s => s.classList.remove('active'));
@@ -3315,29 +3314,42 @@
                 </div>`;
 
             // Fetch the 20-minute slot availability for the selected date.
-            // Falls back to "all available" if the API errors, matching the
-            // existing fail-open pattern elsewhere in this page.
-            let availMap = {};
+            // The API returns the day's window (Tue 2-4pm, Thu 6:30-7:30pm,
+            // Sat 9-9:45am) with per-slot availability. Falls back to "all
+            // available" if the API errors, matching the existing fail-open
+            // pattern elsewhere in this page.
+            let apiSlots = null;
             if (selectedDate) {
                 try {
                     const res = await fetch(`${HBS_BACKEND_URL}/api/viewing-availability?date=${selectedDate}`);
                     if (res.ok) {
                         const data = await res.json();
-                        (data.slots || []).forEach(s => { availMap[s.start] = s.available; });
+                        if (data && Array.isArray(data.slots) && data.slots.length) {
+                            apiSlots = data.slots.map(s => ({ start: s.start, end: s.end, available: s.available !== false }));
+                        }
                     }
                 } catch (err) {
                     console.error('Viewing slot availability fetch failed:', err);
                 }
             }
+            const viewingSlots = apiSlots || [
+                { start: '14:00', end: '14:20', available: true },
+                { start: '14:20', end: '14:40', available: true },
+                { start: '14:40', end: '15:00', available: true },
+                { start: '15:00', end: '15:20', available: true },
+                { start: '15:20', end: '15:40', available: true },
+                { start: '15:40', end: '16:00', available: true }
+            ];
 
             // Re-check step visibility in case the user navigated while we loaded
             document.querySelectorAll('.step').forEach(s => s.classList.remove('active'));
             document.getElementById('stepViewingTime').classList.add('active');
 
             container.innerHTML = viewingSlots.map(slot => {
-                const booked = availMap[slot.start] === false;
+                const label = formatViewingTimeLabel(slot.start);
+                const booked = slot.available === false;
                 const cls = booked ? 'time-slot unavailable' : 'time-slot';
-                const onclick = booked ? '' : `onclick="selectViewingTime('${slot.start}', '${slot.end}', '${slot.label}')"`;
+                const onclick = booked ? '' : `onclick="selectViewingTime('${slot.start}', '${slot.end}', '${label}')"`;
                 const badge = booked
                     ? '<span style="position:absolute;top:10px;right:10px;background:var(--danger);color:#fff;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600;letter-spacing:0.3px;">Booked</span>'
                     : '<span class="badge">20 mins</span>';
@@ -4335,9 +4347,9 @@
                     <div style="font-size:1.1rem; color:var(--text-secondary);">Checking availability…</div>
                 </div>`;
 
-            // Viewings run on Tuesday, Thursday and Friday — pull from 3 months to ensure availability
+            // Viewings run on Tuesday, Thursday and Saturday — pull from 3 months to ensure availability
             const allWeekdays = datesByMonth.thisMonth.weekday.concat(datesByMonth.nextMonth.weekday).concat(datesByMonth.later.weekday);
-            const viewingDays = allWeekdays.filter(d => d.day === 'Tue' || d.day === 'Thu' || d.day === 'Fri');
+            const viewingDays = allWeekdays.filter(d => d.day === 'Tue' || d.day === 'Thu' || d.day === 'Sat');
 
             // Fetch per-viewing-day 20-min slot availability in parallel.
             const withAvail = await Promise.all(viewingDays.map(async d => {
