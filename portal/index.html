@@ -804,7 +804,7 @@
           ? `<a class="action primary" href="${stage.payUrl}" target="_blank" rel="noopener noreferrer">${stage.payButton || 'Pay now'}</a>`
           : '';
 
-        const noteHtml = stage.warning ? `<p class="stage-warning">${stage.warning}</p>` : '';
+        const noteHtml = stage.warning && !stage.paid ? `<p class="stage-warning">${stage.warning}</p>` : '';
         const infoHtml = stage.note ? `<p class="stage-note">${stage.note}</p>` : '';
 
         let bankHtml = '';
@@ -834,7 +834,7 @@
             <div class="stage-info">
               <span class="pill ${stage.paid ? 'success' : 'neutral'}">${stage.paid ? 'Paid' : methodText}</span>
               <span class="pill ${stage.paid ? 'success' : 'neutral'}">${detailLabel}</span>
-              ${stage.warning ? '<span class="pill warning">Action required</span>' : ''}
+              ${stage.warning && !stage.paid ? '<span class="pill warning">Action required</span>' : ''}
             </div>
             ${infoHtml}
             ${noteHtml}
