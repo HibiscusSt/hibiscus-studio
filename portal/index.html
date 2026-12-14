@@ -1129,7 +1129,7 @@
       // Fetch a booking's status and re-render it. Used by the lookup form and
       // after actions (e.g. adding extra hours) that change the booking.
       function refreshBooking(ref, emailValue) {
-        return fetch(`${WORKER_URL}/api/bookings/${encodeURIComponent(ref)}/status?email=${encodeURIComponent(emailValue)}`)
+        return fetch(`${WORKER_URL}/api/bookings/${encodeURIComponent(ref)}/status?email=${encodeURIComponent(emailValue)}&_t=${Date.now()}`, { cache: 'no-store' })
           .then(async (response) => {
             if (!response.ok) {
               const errorData = await response.json().catch(() => ({}));
@@ -1183,6 +1183,24 @@
         emailInput.value = initialEmail;
         lookupBooking(initialRef, initialEmail);
       }
+
+      // Keep the portal fresh: when the tab becomes visible again (client
+      // switches back to it), re-fetch the booking status so admin changes
+      // (e.g. balance marked paid) show up without a manual reload. Throttled
+      // to one refresh per 30s to avoid hammering the API.
+      let lastAutoRefresh = 0;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible') return;
+        const now = Date.now();
+        if (now - lastAutoRefresh < 30000) return;
+        lastAutoRefresh = now;
+        const ref = bookingRefInput.value.trim();
+        const email = emailInput.value.trim();
+        if (!ref || !email || !lookupForm.classList.contains('hidden')) return;
+        refreshBooking(ref, email).catch(() => {
+          // Silent on background refresh failures — the existing render stays.
+        });
+      });
     </script>
   </body>
 </html>
