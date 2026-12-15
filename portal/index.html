@@ -704,7 +704,22 @@
       </main>
     </div>
 
-    <script src="/welcome-guide.js"></script>
+    <script>
+      // Cache-bust: bump this string whenever the portal changes so returning
+      // clients fetch the latest HTML + JS instead of a stale CDN/browser cache.
+      const PORTAL_VERSION = '2025-12-15.1';
+      try {
+        const cached = localStorage.getItem('__hs_portal_version');
+        if (cached && cached !== PORTAL_VERSION) {
+          localStorage.setItem('__hs_portal_version', PORTAL_VERSION);
+          // Force a hard reload to bust the cached HTML
+          location.reload();
+        } else if (!cached) {
+          localStorage.setItem('__hs_portal_version', PORTAL_VERSION);
+        }
+      } catch (e) { /* localStorage unavailable — no-op */ }
+    </script>
+    <script src="/welcome-guide.js?v=2025-12-15.1"></script>
     <script>
       const WORKER_URL = 'https://hb-booking.hibiscusstudiouk.workers.dev';
       const params = new URLSearchParams(window.location.search);
