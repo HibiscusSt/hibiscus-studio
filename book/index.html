@@ -3637,6 +3637,23 @@
                     const availMap = {};
                     data.slots.forEach(s => { availMap[s.start] = s.available; });
 
+                    // Detect if the API returned a different slot format (e.g. viewing-day
+                    // 20-min grid) that doesn't match the pre-rendered hourly slots.
+                    // If none of the pre-rendered slot start times appear in the API
+                    // response, re-render the container from the API slots.
+                    const preRenderedStarts = new Set();
+                    container.querySelectorAll('.time-slot').forEach(el => {
+                        if (el.dataset.start) preRenderedStarts.add(el.dataset.start);
+                    });
+                    const apiStarts = new Set(data.slots.map(s => s.start));
+                    const hasOverlap = [...preRenderedStarts].some(s => apiStarts.has(s));
+
+                    if (!hasOverlap && data.slots.length > 0) {
+                        // Backend returned a different slot grid (viewing day) — re-render
+                        renderAvailabilitySlots(container, data.slots);
+                        return;
+                    }
+
                     container.querySelectorAll('.time-slot').forEach(slotEl => {
                         const start = slotEl.dataset.start;
                         slotEl.style.opacity = '1';
@@ -3672,6 +3689,37 @@
                     slot.style.opacity = '1';
                 });
             }
+        }
+
+        // Render time slots from an API availability response (used when the
+        // backend returns a different slot grid, e.g. viewing-day 20-min slots).
+        function renderAvailabilitySlots(container, slots) {
+            const hasAvailable = slots.some(s => s.available);
+            if (!hasAvailable) {
+                container.innerHTML = '<div style="text-align:center;padding:24px;color:var(--text-secondary);font-size:15px;">All time slots are booked for this date.<br>Please choose another date.</div>';
+                return;
+            }
+
+            container.innerHTML = slots.map(slot => {
+                const avail = slot.available !== false;
+                const startLabel = slot.label || `${slot.start} - ${slot.end}`;
+                return `
+                <div class="time-slot${avail ? '' : ' unavailable'}" data-start="${slot.start}" ${avail ? `onclick="expandTime(this)"` : ''} style="${avail ? '' : 'opacity:0.35;pointerEvents:none;'}">
+                    <div class="time-slot-main">
+                        <div class="time-range">
+                            <span class="time">${slot.start}</span>
+                            <span class="arrow">→</span>
+                            <span class="time">${slot.end}</span>
+                        </div>
+                        <span class="badge">${avail ? startLabel : 'Booked'}</span>
+                    </div>
+                    <div class="time-breakdown">
+                        <div class="compare-section"></div>
+                    </div>
+                    ${avail ? '<div class="expand-hint">Tap to select</div>' : ''}
+                    ${avail ? `<button class="select-time-btn" onclick="confirmTime(event, '${slot.start}', '${slot.end}', '${startLabel}')">Select this time</button>` : ''}
+                </div>
+            `}).join('');
         }
 
         function generateTimeSlots(hours) {
