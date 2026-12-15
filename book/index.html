@@ -3325,7 +3325,9 @@
                     const res = await fetch(`${HBS_BACKEND_URL}/api/viewing-availability?date=${selectedDate}`);
                     if (res.ok) {
                         const data = await res.json();
-                        if (data && Array.isArray(data.slots) && data.slots.length) {
+                        if (data.blocked === true) {
+                            apiSlots = []; // venue closed — no slots
+                        } else if (data && Array.isArray(data.slots) && data.slots.length) {
                             apiSlots = data.slots.map(s => ({ start: s.start, end: s.end, available: s.available !== false }));
                         }
                     }
